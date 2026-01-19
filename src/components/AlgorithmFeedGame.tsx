@@ -10,7 +10,6 @@ import {
   Timer, 
   XCircle, 
   Check,
-  CheckCircle2,
   Trophy,
   Zap,
   Flame,
@@ -46,7 +45,6 @@ interface CurrentUser {
   categoryInfo: Category;
   preference: string;
   dislike: string | null;
-  watchTime: string;
   likes: number;
 }
 
@@ -78,34 +76,51 @@ interface DifficultyConfig {
 const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   easy: {
     label: 'Easy',
-    icon: <Star className="w-5 h-5" />,
+    icon: <Star className="w-4 h-4" />,
     time: 10,
     optionCount: 2,
-    trapFromRound: 999, // no trap
+    trapFromRound: 999,
     color: 'text-success',
     bgColor: 'bg-success/10 border-success/30',
-    description: '10초, 2개 선택지, 함정 없음'
+    description: '10초, 2개 선택지'
   },
   normal: {
     label: 'Normal',
-    icon: <Zap className="w-5 h-5" />,
+    icon: <Zap className="w-4 h-4" />,
     time: 7,
     optionCount: 3,
     trapFromRound: 4,
     color: 'text-primary',
     bgColor: 'bg-primary/10 border-primary/30',
-    description: '7초, 3개 선택지, 4라운드부터 함정'
+    description: '7초, 3개 선택지'
   },
   hard: {
     label: 'Hard',
-    icon: <Flame className="w-5 h-5" />,
+    icon: <Flame className="w-4 h-4" />,
     time: 5,
     optionCount: 4,
     trapFromRound: 1,
     color: 'text-destructive',
     bgColor: 'bg-destructive/10 border-destructive/30',
-    description: '5초, 4개 선택지, 처음부터 함정'
+    description: '5초, 4개 선택지'
   }
+};
+
+// 콤보 보너스 설정
+const getComboBonus = (combo: number): number => {
+  if (combo >= 10) return 20;
+  if (combo >= 7) return 15;
+  if (combo >= 5) return 10;
+  if (combo >= 3) return 5;
+  return 0;
+};
+
+const getComboLabel = (combo: number): string => {
+  if (combo >= 10) return '🔥 UNSTOPPABLE!';
+  if (combo >= 7) return '⚡ ON FIRE!';
+  if (combo >= 5) return '💫 AMAZING!';
+  if (combo >= 3) return '✨ GOOD!';
+  return '';
 };
 
 // 피드 데이터
@@ -164,7 +179,6 @@ const feedData: Record<string, Category> = {
   }
 };
 
-// 리더보드 관리
 const LEADERBOARD_KEY = 'algorithm-feed-game-leaderboard';
 
 const getLeaderboard = (): LeaderboardEntry[] => {
@@ -190,6 +204,8 @@ const AlgorithmFeedGame: React.FC = () => {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [score, setScore] = useState(0);
   const [round, setRound] = useState(1);
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [options, setOptions] = useState<Option[]>([]);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -197,11 +213,11 @@ const AlgorithmFeedGame: React.FC = () => {
   const [isTimerActive, setIsTimerActive] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showComboEffect, setShowComboEffect] = useState(false);
   
   const lastPostNameRef = useRef('');
   const isSettingUpRef = useRef(false);
 
-  // 리더보드 로드
   useEffect(() => {
     setLeaderboard(getLeaderboard());
   }, []);
@@ -294,7 +310,6 @@ const AlgorithmFeedGame: React.FC = () => {
       categoryInfo: targetCategory,
       preference: targetCategory.label,
       dislike: dislikeCategory ? dislikeCategory.label : null,
-      watchTime: Math.floor(Math.random() * 50) + 10 + '초',
       likes: Math.floor(Math.random() * 900) + 100
     });
     setOptions(allOptions);
@@ -305,7 +320,6 @@ const AlgorithmFeedGame: React.FC = () => {
     isSettingUpRef.current = false;
   }, [config]);
 
-  // 타이머 로직
   useEffect(() => {
     let timerId: NodeJS.Timeout;
     if (isTimerActive && timeLeft > 0 && gameState === 'playing') {
@@ -314,9 +328,10 @@ const AlgorithmFeedGame: React.FC = () => {
       }, 1000);
     } else if (timeLeft === 0 && isTimerActive && gameState === 'playing') {
       setIsTimerActive(false);
+      setCombo(0);
       setFeedback({
         type: 'fail',
-        message: "시간 초과! 피드는 타이밍이 생명이에요!"
+        message: "시간 초과!"
       });
       setTimeout(() => {
         const nextRoundNum = round + 1;
@@ -326,7 +341,7 @@ const AlgorithmFeedGame: React.FC = () => {
           setRound(nextRoundNum);
           setupRound(nextRoundNum);
         }
-      }, 1500);
+      }, 1000);
     }
     return () => clearInterval(timerId);
   }, [isTimerActive, timeLeft, gameState, round, score, setupRound]);
@@ -346,6 +361,8 @@ const AlgorithmFeedGame: React.FC = () => {
   const startGame = () => {
     setScore(0);
     setRound(1);
+    setCombo(0);
+    setMaxCombo(0);
     lastPostNameRef.current = '';
     setGameState('playing');
     setupRound(1);
@@ -356,18 +373,32 @@ const AlgorithmFeedGame: React.FC = () => {
     setIsTimerActive(false);
 
     const isSuccess = option.isCorrect;
-    const newScore = isSuccess ? score + 10 : score;
+    let pointsEarned = 10;
+    let newCombo = combo;
     
     if (isSuccess) {
-      setScore(newScore);
+      newCombo = combo + 1;
+      setCombo(newCombo);
+      if (newCombo > maxCombo) setMaxCombo(newCombo);
+      
+      const comboBonus = getComboBonus(newCombo);
+      pointsEarned += comboBonus;
+      
+      if (newCombo >= 3) {
+        setShowComboEffect(true);
+        setTimeout(() => setShowComboEffect(false), 800);
+      }
+      
+      setScore(s => s + pointsEarned);
       setFeedback({
         type: 'success',
-        message: `성공! [${currentUser?.preference}] 관련 피드 추천 완료!`
+        message: comboBonus > 0 ? `+${pointsEarned}점 (콤보 보너스 +${comboBonus})` : `+${pointsEarned}점`
       });
     } else {
-      let msg = "실패... 관심사가 다른 피드입니다.";
+      setCombo(0);
+      let msg = "관심사가 다른 피드예요";
       if (option.isTrap && currentUser?.dislike) {
-        msg = `실패! 팔로워는 [${currentUser.dislike}] 게시물은 스킵합니다!`;
+        msg = `${currentUser.dislike}는 스킵해요!`;
       }
       setFeedback({ type: 'fail', message: msg });
     }
@@ -375,12 +406,12 @@ const AlgorithmFeedGame: React.FC = () => {
     setTimeout(() => {
       const nextRoundNum = round + 1;
       if (nextRoundNum > 10) {
-        finishGame(newScore);
+        finishGame(isSuccess ? score + pointsEarned : score);
       } else {
         setRound(nextRoundNum);
         setupRound(nextRoundNum);
       }
-    }, 1200);
+    }, 1000);
   };
 
   const hasTrap = round >= config.trapFromRound;
@@ -388,22 +419,21 @@ const AlgorithmFeedGame: React.FC = () => {
   // 시작 화면
   if (gameState === 'start') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
-        <div className="bg-card rounded-4xl game-card-shadow p-6 max-w-md w-full text-center border border-border">
-          <div className="w-16 h-16 instagram-gradient rounded-2xl mx-auto mb-4 flex items-center justify-center text-white shadow-lg">
-            <svg viewBox="0 0 24 24" className="w-8 h-8" fill="currentColor">
-              <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-3">
+        <div className="bg-card rounded-2xl game-card-shadow p-5 max-w-sm w-full text-center border border-border">
+          <div className="w-12 h-12 instagram-gradient rounded-xl mx-auto mb-3 flex items-center justify-center text-white shadow-lg">
+            <svg viewBox="0 0 24 24" className="w-6 h-6" fill="currentColor">
+              <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069z"/>
             </svg>
           </div>
-          <h1 className="text-2xl font-bold text-foreground mb-1 italic">Algorithm Feed Master</h1>
-          <p className="text-muted-foreground mb-6 text-sm">
-            사용자의 관심사를 분석하고 피드를 추천하세요!
+          <h1 className="text-lg font-bold text-foreground mb-1 italic">Feed Master</h1>
+          <p className="text-muted-foreground mb-4 text-xs">
+            관심사를 분석하고 피드를 추천하세요!
           </p>
           
           {/* 난이도 선택 */}
-          <div className="mb-6">
-            <h3 className="text-sm font-bold text-foreground mb-3">난이도 선택</h3>
-            <div className="grid grid-cols-3 gap-2">
+          <div className="mb-4">
+            <div className="grid grid-cols-3 gap-1.5">
               {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((diff) => {
                 const cfg = DIFFICULTY_CONFIG[diff];
                 const isSelected = difficulty === diff;
@@ -411,60 +441,54 @@ const AlgorithmFeedGame: React.FC = () => {
                   <button
                     key={diff}
                     onClick={() => setDifficulty(diff)}
-                    className={`p-3 rounded-xl border-2 transition-all ${
+                    className={`p-2 rounded-lg border transition-all ${
                       isSelected 
                         ? `${cfg.bgColor} border-current ${cfg.color}` 
                         : 'border-border bg-secondary/50 hover:bg-secondary'
                     }`}
                   >
-                    <div className={`flex justify-center mb-1 ${isSelected ? cfg.color : 'text-muted-foreground'}`}>
+                    <div className={`flex justify-center mb-0.5 ${isSelected ? cfg.color : 'text-muted-foreground'}`}>
                       {cfg.icon}
                     </div>
-                    <div className={`text-sm font-bold ${isSelected ? cfg.color : 'text-foreground'}`}>
+                    <div className={`text-xs font-bold ${isSelected ? cfg.color : 'text-foreground'}`}>
                       {cfg.label}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground mt-1">
-                      {cfg.time}초
                     </div>
                   </button>
                 );
               })}
             </div>
-            <p className="text-xs text-muted-foreground mt-2">{config.description}</p>
+            <p className="text-[10px] text-muted-foreground mt-1.5">{config.description}</p>
           </div>
 
-          {/* 리더보드 토글 */}
+          {/* 리더보드 */}
           <button
             onClick={() => setShowLeaderboard(!showLeaderboard)}
-            className="w-full flex items-center justify-between p-3 rounded-xl bg-secondary/50 hover:bg-secondary transition-colors mb-4"
+            className="w-full flex items-center justify-between p-2 rounded-lg bg-secondary/50 hover:bg-secondary transition-colors mb-3"
           >
-            <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-instagram-orange" />
-              <span className="text-sm font-medium text-foreground">리더보드</span>
+            <div className="flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-instagram-orange" />
+              <span className="text-xs font-medium text-foreground">리더보드</span>
             </div>
-            <span className="text-xs text-muted-foreground">{showLeaderboard ? '접기 ▲' : '펼치기 ▼'}</span>
+            <span className="text-[10px] text-muted-foreground">{showLeaderboard ? '▲' : '▼'}</span>
           </button>
 
           {showLeaderboard && (
-            <div className="bg-secondary/30 rounded-xl p-3 mb-4 max-h-48 overflow-y-auto">
+            <div className="bg-secondary/30 rounded-lg p-2 mb-3 max-h-32 overflow-y-auto">
               {leaderboard.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-4">아직 기록이 없어요!</p>
+                <p className="text-xs text-muted-foreground text-center py-2">기록 없음</p>
               ) : (
-                <div className="space-y-2">
-                  {leaderboard.map((entry, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2 bg-card rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-sm font-bold ${idx === 0 ? 'text-instagram-orange' : idx === 1 ? 'text-muted-foreground' : idx === 2 ? 'text-instagram-pink' : 'text-muted-foreground/60'}`}>
+                <div className="space-y-1">
+                  {leaderboard.slice(0, 5).map((entry, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-1.5 bg-card rounded text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`font-bold ${idx === 0 ? 'text-instagram-orange' : 'text-muted-foreground'}`}>
                           #{idx + 1}
                         </span>
-                        <span className={`text-xs px-1.5 py-0.5 rounded ${DIFFICULTY_CONFIG[entry.difficulty].bgColor} ${DIFFICULTY_CONFIG[entry.difficulty].color}`}>
+                        <span className={`text-[10px] px-1 py-0.5 rounded ${DIFFICULTY_CONFIG[entry.difficulty].bgColor} ${DIFFICULTY_CONFIG[entry.difficulty].color}`}>
                           {DIFFICULTY_CONFIG[entry.difficulty].label}
                         </span>
                       </div>
-                      <div className="text-right">
-                        <span className="text-sm font-bold text-foreground">{entry.score}점</span>
-                        <span className="text-[10px] text-muted-foreground ml-2">{entry.date}</span>
-                      </div>
+                      <span className="font-bold text-foreground">{entry.score}점</span>
                     </div>
                   ))}
                 </div>
@@ -474,7 +498,7 @@ const AlgorithmFeedGame: React.FC = () => {
 
           <button 
             onClick={startGame}
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-4 rounded-xl text-md shadow-lg transition-all active:scale-95 flex items-center justify-center"
+            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 rounded-xl text-sm shadow-lg transition-all active:scale-95"
           >
             게임 시작
           </button>
@@ -488,43 +512,33 @@ const AlgorithmFeedGame: React.FC = () => {
     const isHighScore = leaderboard.length > 0 && leaderboard[0].score === score;
     
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
-        <div className="bg-card rounded-3xl game-card-shadow p-6 max-w-md w-full text-center border border-border">
-          <div className="text-5xl mb-3">
-            {score >= 80 ? '🌟' : score >= 50 ? '👍' : '📉'}
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-3">
+        <div className="bg-card rounded-2xl game-card-shadow p-5 max-w-sm w-full text-center border border-border">
+          <div className="text-4xl mb-2">
+            {score >= 100 ? '🏆' : score >= 70 ? '🌟' : score >= 40 ? '👍' : '📉'}
           </div>
           {isHighScore && (
-            <div className="inline-flex items-center gap-1 px-3 py-1 bg-instagram-orange/20 text-instagram-orange rounded-full text-xs font-bold mb-2">
+            <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-instagram-orange/20 text-instagram-orange rounded-full text-[10px] font-bold mb-2">
               <Trophy className="w-3 h-3" /> NEW RECORD!
             </div>
           )}
-          <h2 className="text-xl font-bold text-foreground mb-1">게임 종료!</h2>
-          <div className="text-4xl font-black text-foreground mb-1">{score}점</div>
-          <div className="text-xs text-muted-foreground mb-4">
-            {DIFFICULTY_CONFIG[difficulty].label} 모드 · 10라운드
+          <h2 className="text-lg font-bold text-foreground">게임 종료!</h2>
+          <div className="text-3xl font-black text-foreground">{score}점</div>
+          <div className="text-[10px] text-muted-foreground mb-3">
+            {DIFFICULTY_CONFIG[difficulty].label} · 최대 콤보 {maxCombo}
           </div>
           
-          <div className="bg-secondary p-3 rounded-xl text-left text-sm text-muted-foreground mb-4 leading-relaxed">
-            {score >= 80 ? (
-              <p><strong className="text-foreground">완벽해요!</strong><br/>당신의 추천 알고리즘 덕분에 체류 시간이 200% 증가했습니다!</p>
-            ) : score >= 50 ? (
-              <p><strong className="text-foreground">괜찮아요!</strong><br/>몇 번의 실수가 있었지만 꽤 잘했어요. 다시 도전해보세요!</p>
-            ) : (
-              <p><strong className="text-foreground">조금 아쉬워요.</strong><br/>해시태그와 취향을 조금 더 분석해보세요.</p>
-            )}
-          </div>
-
-          {/* 간단 리더보드 */}
-          <div className="bg-secondary/30 rounded-xl p-3 mb-4">
-            <div className="flex items-center justify-center gap-2 mb-2">
-              <Trophy className="w-4 h-4 text-instagram-orange" />
-              <span className="text-sm font-bold text-foreground">Top 3</span>
+          {/* Top 3 */}
+          <div className="bg-secondary/30 rounded-lg p-2 mb-4">
+            <div className="flex items-center justify-center gap-1 mb-1.5">
+              <Trophy className="w-3 h-3 text-instagram-orange" />
+              <span className="text-xs font-bold text-foreground">Top 3</span>
             </div>
             <div className="space-y-1">
               {leaderboard.slice(0, 3).map((entry, idx) => (
-                <div key={idx} className={`flex items-center justify-between p-2 rounded-lg ${entry.score === score && entry.date === new Date().toLocaleDateString('ko-KR') ? 'bg-primary/10 border border-primary/30' : 'bg-card'}`}>
-                  <span className="text-xs font-bold text-muted-foreground">#{idx + 1}</span>
-                  <span className="text-sm font-bold text-foreground">{entry.score}점</span>
+                <div key={idx} className={`flex items-center justify-between p-1.5 rounded text-xs ${entry.score === score ? 'bg-primary/10 border border-primary/30' : 'bg-card'}`}>
+                  <span className="font-bold text-muted-foreground">#{idx + 1}</span>
+                  <span className="font-bold text-foreground">{entry.score}점</span>
                 </div>
               ))}
             </div>
@@ -533,15 +547,15 @@ const AlgorithmFeedGame: React.FC = () => {
           <div className="flex gap-2">
             <button 
               onClick={() => setGameState('start')}
-              className="flex-1 bg-secondary hover:bg-secondary/80 text-foreground font-bold py-3 rounded-xl text-sm transition-all active:scale-95"
+              className="flex-1 bg-secondary hover:bg-secondary/80 text-foreground font-bold py-2.5 rounded-lg text-xs transition-all active:scale-95"
             >
-              메인으로
+              메인
             </button>
             <button 
               onClick={startGame}
-              className="flex-1 bg-foreground hover:bg-foreground/90 text-background font-bold py-3 rounded-xl text-sm transition-all active:scale-95"
+              className="flex-1 bg-foreground hover:bg-foreground/90 text-background font-bold py-2.5 rounded-lg text-xs transition-all active:scale-95"
             >
-              다시 도전
+              다시하기
             </button>
           </div>
         </div>
@@ -549,134 +563,135 @@ const AlgorithmFeedGame: React.FC = () => {
     );
   }
 
-  // 로딩 상태
   if (!currentUser) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-card">
-        <div className="w-12 h-12 instagram-gradient rounded-xl animate-pulse flex items-center justify-center">
-          <svg viewBox="0 0 24 24" className="w-6 h-6 text-white" fill="currentColor">
-            <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069z"/>
-          </svg>
-        </div>
+        <div className="w-10 h-10 instagram-gradient rounded-lg animate-pulse" />
       </div>
     );
   }
 
   // 게임 플레이 화면
   return (
-    <div className="flex flex-col items-center min-h-screen bg-muted max-w-md mx-auto phone-frame-shadow overflow-hidden relative border-x border-border">
+    <div className="flex flex-col items-center min-h-screen bg-muted max-w-sm mx-auto phone-frame-shadow overflow-hidden relative border-x border-border">
       
       {/* 헤더 */}
-      <header className="w-full bg-card px-4 py-3 shadow-sm z-10 flex justify-between items-center sticky top-0 border-b border-border">
-        <div className="flex items-center gap-2">
-          <span className="text-foreground font-bold text-lg italic">Feed Master</span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded ${config.bgColor} ${config.color} font-bold`}>
+      <header className="w-full bg-card px-3 py-2 shadow-sm z-10 flex justify-between items-center sticky top-0 border-b border-border">
+        <div className="flex items-center gap-1.5">
+          <span className="text-foreground font-bold text-sm italic">Feed Master</span>
+          <span className={`text-[9px] px-1 py-0.5 rounded ${config.bgColor} ${config.color} font-bold`}>
             {config.label}
           </span>
         </div>
-        <div className="flex gap-2 items-center">
-          <span className="bg-secondary text-muted-foreground px-2 py-1 rounded text-xs font-bold">
+        <div className="flex gap-1.5 items-center">
+          {/* 콤보 표시 */}
+          {combo >= 2 && (
+            <div className={`px-1.5 py-0.5 rounded text-[10px] font-bold bg-instagram-orange/20 text-instagram-orange ${showComboEffect ? 'animate-pulse scale-110' : ''} transition-transform`}>
+              {combo}x
+            </div>
+          )}
+          <span className="bg-secondary text-muted-foreground px-1.5 py-0.5 rounded text-[10px] font-bold">
             {score}점
           </span>
-          <div className={`flex items-center px-3 py-1.5 rounded-lg border-2 shadow-sm ${timeLeft <= 3 ? 'bg-timer-bg text-timer-text border-destructive/30 animate-timer-pulse' : 'bg-secondary text-foreground border-border'}`}>
-            <Timer className="w-4 h-4 mr-1"/> 
-            <span className="text-lg font-black tabular-nums">{timeLeft}</span>
+          <div className={`flex items-center px-1.5 py-0.5 rounded text-xs ${timeLeft <= 3 ? 'bg-timer-bg text-timer-text animate-timer-pulse' : 'bg-secondary text-foreground'}`}>
+            <Timer className="w-3 h-3 mr-0.5"/> 
+            <span className="font-bold tabular-nums">{timeLeft}</span>
           </div>
         </div>
       </header>
 
+      {/* 콤보 이펙트 */}
+      {showComboEffect && combo >= 3 && (
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-20 text-instagram-orange font-black text-lg animate-bounce">
+          {getComboLabel(combo)}
+        </div>
+      )}
+
       {/* 메인 영역 */}
-      <main className="flex-1 w-full flex flex-col items-center justify-start overflow-y-auto bg-card pb-6 hide-scrollbar">
+      <main className="flex-1 w-full flex flex-col items-center justify-start overflow-y-auto bg-card pb-4 hide-scrollbar">
         
         {/* 프로그래스 바 */}
-        <div className="w-full flex px-1 pt-1 gap-1 mb-2">
+        <div className="w-full flex px-1 pt-1 gap-0.5 mb-1">
           {[...Array(10)].map((_, i) => (
             <div 
               key={i} 
-              className={`h-1 flex-1 rounded-full transition-colors ${
+              className={`h-0.5 flex-1 rounded-full transition-colors ${
                 i < round - 1 ? 'bg-foreground' : (i === round - 1 ? 'bg-muted-foreground/40' : 'bg-muted')
               }`}
             />
           ))}
         </div>
 
-        {/* 사용자 최근 본 게시물 */}
-        <div className="w-full mb-4 border-b border-border pb-4">
+        {/* 최근 본 게시물 */}
+        <div className="w-full mb-2 border-b border-border pb-2">
           
-          {/* 피드 헤더 */}
-          <div className="flex items-center justify-between px-3 py-2">
-            <div className="flex items-center gap-2">
-              <div className={`w-8 h-8 rounded-full ${currentUser.categoryInfo.profileColor} flex items-center justify-center text-sm border border-border`}>
+          <div className="flex items-center justify-between px-2 py-1">
+            <div className="flex items-center gap-1.5">
+              <div className={`w-6 h-6 rounded-full ${currentUser.categoryInfo.profileColor} flex items-center justify-center text-xs border border-border`}>
                 {currentUser.history.icon}
               </div>
               <div>
-                <div className="text-sm font-bold text-foreground leading-none">{currentUser.categoryInfo.username}</div>
-                <div className="text-[10px] text-muted-foreground">방금 좋아요 누름</div>
+                <div className="text-xs font-bold text-foreground leading-none">{currentUser.categoryInfo.username}</div>
+                <div className="text-[9px] text-muted-foreground">좋아요 누름 ❤️</div>
               </div>
             </div>
-            <MoreHorizontal className="w-5 h-5 text-muted-foreground"/>
+            <MoreHorizontal className="w-4 h-4 text-muted-foreground"/>
           </div>
 
-          {/* 피드 이미지 영역 */}
-          <div className="w-[65%] aspect-square mx-auto bg-muted relative flex items-center justify-center overflow-hidden rounded-xl border border-border shadow-inner my-2">
-            <div className="text-6xl select-none">
+          {/* 피드 이미지 */}
+          <div className="w-[50%] aspect-square mx-auto bg-muted relative flex items-center justify-center overflow-hidden rounded-lg border border-border shadow-inner my-1">
+            <div className="text-4xl select-none">
               {currentUser.history.icon}
             </div>
-            <Heart className="absolute w-14 h-14 text-white fill-white opacity-80 animate-heart-pop" />
+            <Heart className="absolute w-10 h-10 text-white fill-white opacity-80 animate-heart-pop" />
           </div>
 
-          {/* 액션 버튼 */}
-          <div className="px-3 py-2 flex justify-between items-center">
-            <div className="flex gap-4">
-              <Heart className="w-6 h-6 text-destructive fill-destructive" />
-              <MessageCircle className="w-6 h-6 text-foreground" />
-              <Send className="w-6 h-6 text-foreground" />
+          {/* 액션 */}
+          <div className="px-2 py-1 flex justify-between items-center">
+            <div className="flex gap-3">
+              <Heart className="w-4 h-4 text-destructive fill-destructive" />
+              <MessageCircle className="w-4 h-4 text-foreground" />
+              <Send className="w-4 h-4 text-foreground" />
             </div>
-            <Bookmark className="w-6 h-6 text-foreground" />
+            <Bookmark className="w-4 h-4 text-foreground" />
           </div>
 
-          {/* 캡션 */}
-          <div className="px-3">
-            <div className="text-sm font-bold text-foreground mb-1">좋아요 {currentUser.likes.toLocaleString()}개</div>
-            <div className="text-sm text-foreground">
-              <span className="font-bold mr-2">{currentUser.categoryInfo.username}</span>
-              {currentUser.history.name} 
-              <span className="text-primary block mt-1 text-xs">{currentUser.history.tags}</span>
+          <div className="px-2">
+            <div className="text-[10px] text-foreground">
+              <span className="font-bold">{currentUser.categoryInfo.username}</span>
+              <span className="ml-1">{currentUser.history.name}</span>
+              <span className="text-primary ml-1">{currentUser.history.tags}</span>
             </div>
           </div>
 
-          {/* 힌트 박스 */}
-          <div className="mx-3 mt-3 bg-hint-bg p-3 rounded-lg text-xs text-primary flex items-start gap-2 border border-hint-border">
-            <ThumbsUp className="w-4 h-4 mt-0.5 shrink-0" />
-            <div>
-              <strong>힌트:</strong> <span className="font-bold underline">#{currentUser.preference.split('/')[0]}</span> 관련 콘텐츠를 추천하세요!
-            </div>
+          {/* 힌트 */}
+          <div className="mx-2 mt-2 bg-hint-bg p-2 rounded text-[10px] text-primary flex items-center gap-1.5 border border-hint-border">
+            <ThumbsUp className="w-3 h-3 shrink-0" />
+            <span><strong>힌트:</strong> #{currentUser.preference.split('/')[0]} 추천!</span>
           </div>
           {hasTrap && currentUser.dislike && (
-            <div className="mx-3 mt-2 bg-warning-bg p-3 rounded-lg text-xs text-destructive flex items-start gap-2 border border-warning-border">
-              <ThumbsDown className="w-4 h-4 mt-0.5 shrink-0" />
-              <div>
-                <strong>주의:</strong> <span className="font-bold underline">#{currentUser.dislike}</span>는 스킵 확률 높음!
-              </div>
+            <div className="mx-2 mt-1 bg-warning-bg p-2 rounded text-[10px] text-destructive flex items-center gap-1.5 border border-warning-border">
+              <ThumbsDown className="w-3 h-3 shrink-0" />
+              <span><strong>주의:</strong> #{currentUser.dislike} 스킵!</span>
             </div>
           )}
         </div>
 
-        {/* 추천 선택지 */}
+        {/* 선택지 */}
         <div className="w-full px-2">
-          <div className="flex justify-between items-center px-1 mb-2">
-            <h3 className="text-foreground font-bold text-sm">추천 게시물 선택</h3>
-            <span className="text-muted-foreground text-xs">R{round}/10</span>
+          <div className="flex justify-between items-center px-0.5 mb-1.5">
+            <h3 className="text-foreground font-bold text-xs">추천 선택</h3>
+            <span className="text-muted-foreground text-[10px]">R{round}/10</span>
           </div>
           
-          <div className="space-y-2 pb-8">
+          <div className="space-y-1.5 pb-4">
             {options.map((option, idx) => (
               <button
                 key={idx}
                 onClick={() => handleCardClick(option)}
                 disabled={feedback !== null}
                 className={`
-                  w-full flex items-center p-2.5 rounded-xl border-2 transition-all duration-200 text-left bg-card
+                  w-full flex items-center p-2 rounded-lg border transition-all duration-200 text-left bg-card
                   ${feedback 
                     ? (option.isCorrect 
                         ? 'border-success bg-success/10' 
@@ -685,23 +700,22 @@ const AlgorithmFeedGame: React.FC = () => {
                   }
                 `}
               >
-                <div className="w-12 h-12 rounded-lg bg-muted flex items-center justify-center text-xl mr-3 shrink-0 border border-border">
+                <div className="w-9 h-9 rounded bg-muted flex items-center justify-center text-lg mr-2 shrink-0 border border-border">
                   {option.icon}
                 </div>
                 
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-foreground truncate">{option.username}</div>
-                  <div className="text-sm text-foreground/80 truncate">{option.name}</div>
-                  <div className="text-[10px] text-muted-foreground truncate">{option.tags}</div>
+                  <div className="text-[10px] font-bold text-foreground truncate">{option.username}</div>
+                  <div className="text-xs text-foreground/80 truncate">{option.name}</div>
                 </div>
                 
-                <div className={`px-3 py-1.5 rounded-lg text-xs font-bold ml-2 transition-colors
+                <div className={`px-2 py-1 rounded text-[10px] font-bold ml-1.5 transition-colors
                   ${feedback && option.isCorrect 
                     ? 'bg-success text-success-foreground' 
                     : (feedback && option.isTrap ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')
                   }
                 `}>
-                  {feedback && option.isCorrect ? <Check className="w-4 h-4"/> : (feedback && option.isTrap ? <XCircle className="w-4 h-4"/> : '선택')}
+                  {feedback && option.isCorrect ? <Check className="w-3 h-3"/> : (feedback && option.isTrap ? <XCircle className="w-3 h-3"/> : '선택')}
                 </div>
               </button>
             ))}
@@ -711,21 +725,21 @@ const AlgorithmFeedGame: React.FC = () => {
 
       {/* 피드백 팝업 */}
       {feedback && (
-        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-30 w-64 animate-slide-up">
-          <div className={`flex flex-col items-center justify-center p-5 rounded-2xl shadow-2xl backdrop-blur-md border ${
+        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-30 w-48 animate-slide-up">
+          <div className={`flex flex-col items-center justify-center p-4 rounded-xl shadow-2xl backdrop-blur-md border ${
             feedback.type === 'success' 
-              ? 'bg-card/95 border-success/30 text-success' 
-              : 'bg-card/95 border-destructive/30 text-destructive'
+              ? 'bg-card/95 border-success/30' 
+              : 'bg-card/95 border-destructive/30'
           }`}>
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-3 text-2xl ${
+            <div className={`w-10 h-10 rounded-full flex items-center justify-center mb-2 text-xl ${
               feedback.type === 'success' ? 'bg-success/20' : 'bg-destructive/20'
             }`}>
               {feedback.type === 'success' ? '😍' : '😰'}
             </div>
-            <h4 className="font-bold text-lg text-foreground mb-1">
+            <h4 className={`font-bold text-sm ${feedback.type === 'success' ? 'text-success' : 'text-destructive'}`}>
               {feedback.type === 'success' ? '정답!' : '오답!'}
             </h4>
-            <p className="text-xs text-center text-muted-foreground leading-snug">
+            <p className="text-[10px] text-center text-muted-foreground mt-0.5">
               {feedback.message}
             </p>
           </div>
