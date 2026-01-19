@@ -5,8 +5,6 @@ import {
   Send, 
   Bookmark, 
   MoreHorizontal, 
-  ThumbsUp, 
-  ThumbsDown, 
   Timer, 
   XCircle, 
   Check,
@@ -14,7 +12,9 @@ import {
   Zap,
   Flame,
   Star,
-  User
+  User,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 // 타입 정의
@@ -124,6 +124,24 @@ const getComboLabel = (combo: number): string => {
   return '';
 };
 
+// 인스타그램 로고 컴포넌트
+const InstagramLogo: React.FC<{ className?: string }> = ({ className = "w-6 h-6" }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none">
+    <defs>
+      <radialGradient id="instagram-gradient" cx="30%" cy="107%" r="150%">
+        <stop offset="0%" stopColor="#fdf497" />
+        <stop offset="5%" stopColor="#fdf497" />
+        <stop offset="45%" stopColor="#fd5949" />
+        <stop offset="60%" stopColor="#d6249f" />
+        <stop offset="90%" stopColor="#285AEB" />
+      </radialGradient>
+    </defs>
+    <rect x="2" y="2" width="20" height="20" rx="5" stroke="url(#instagram-gradient)" strokeWidth="2" fill="none" />
+    <circle cx="12" cy="12" r="4" stroke="url(#instagram-gradient)" strokeWidth="2" fill="none" />
+    <circle cx="17.5" cy="6.5" r="1.5" fill="url(#instagram-gradient)" />
+  </svg>
+);
+
 // 피드 데이터
 const feedData: Record<string, Category> = {
   fashion: {
@@ -180,7 +198,6 @@ const feedData: Record<string, Category> = {
   }
 };
 
-// 난이도별 리더보드 키
 const getLeaderboardKey = (diff: Difficulty) => `feed-game-leaderboard-${diff}`;
 
 const getLeaderboard = (diff: Difficulty): LeaderboardEntry[] => {
@@ -222,18 +239,17 @@ const AlgorithmFeedGame: React.FC = () => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [leaderboardTab, setLeaderboardTab] = useState<Difficulty>('normal');
   const [showComboEffect, setShowComboEffect] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   
   const lastPostNameRef = useRef('');
   const isSettingUpRef = useRef(false);
 
-  // 리더보드 로드
   useEffect(() => {
     setLeaderboards({
       easy: getLeaderboard('easy'),
       normal: getLeaderboard('normal'),
       hard: getLeaderboard('hard')
     });
-    // 저장된 이름 불러오기
     const savedName = localStorage.getItem('feed-game-player-name');
     if (savedName) setPlayerName(savedName);
   }, []);
@@ -330,6 +346,7 @@ const AlgorithmFeedGame: React.FC = () => {
     });
     setOptions(allOptions);
     setFeedback(null);
+    setShowHint(false);
     setTimeLeft(config.time);
     setIsTimerActive(true);
     
@@ -445,14 +462,12 @@ const AlgorithmFeedGame: React.FC = () => {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background p-3">
         <div className="bg-card rounded-2xl game-card-shadow p-5 max-w-sm w-full text-center border border-border">
-          <div className="w-12 h-12 instagram-gradient rounded-xl mx-auto mb-3 flex items-center justify-center text-white shadow-lg">
-            <svg viewBox="0 0 24 24" className="w-6 h-6" fill="currentColor">
-              <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069z"/>
-            </svg>
+          <div className="w-14 h-14 instagram-gradient rounded-2xl mx-auto mb-3 flex items-center justify-center shadow-lg">
+            <InstagramLogo className="w-8 h-8" />
           </div>
-          <h1 className="text-lg font-bold text-foreground mb-1 italic">Feed Master</h1>
+          <h1 className="text-lg font-bold text-foreground mb-1">Feed Master</h1>
           <p className="text-muted-foreground mb-4 text-xs">
-            관심사를 분석하고 피드를 추천하세요!
+            피드를 분석하고 같은 관심사를 추천하세요!
           </p>
 
           {/* 이름 입력 */}
@@ -521,7 +536,6 @@ const AlgorithmFeedGame: React.FC = () => {
 
           {showLeaderboard && (
             <div className="bg-secondary/30 rounded-lg p-2 mb-3">
-              {/* 탭 */}
               <div className="flex gap-1 mb-2">
                 {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((diff) => {
                   const cfg = DIFFICULTY_CONFIG[diff];
@@ -604,7 +618,6 @@ const AlgorithmFeedGame: React.FC = () => {
             {DIFFICULTY_CONFIG[difficulty].label} · 최대 {maxCombo}콤보
           </div>
           
-          {/* 리더보드 */}
           <div className="bg-secondary/30 rounded-lg p-2 mb-4">
             <div className="flex items-center justify-center gap-1 mb-1.5">
               <Trophy className="w-3 h-3 text-instagram-orange" />
@@ -660,10 +673,8 @@ const AlgorithmFeedGame: React.FC = () => {
       {/* 헤더 */}
       <header className="w-full bg-card px-3 py-2 shadow-sm z-10 flex justify-between items-center sticky top-0 border-b border-border">
         <div className="flex items-center gap-1.5">
-          <span className="text-foreground font-bold text-sm italic">Feed Master</span>
-          <span className={`text-[9px] px-1 py-0.5 rounded ${config.bgColor} ${config.color} font-bold`}>
-            {config.label}
-          </span>
+          <InstagramLogo className="w-5 h-5" />
+          <span className="text-foreground font-bold text-sm">Feed Master</span>
         </div>
         <div className="flex gap-1.5 items-center">
           {combo >= 2 && (
@@ -703,57 +714,78 @@ const AlgorithmFeedGame: React.FC = () => {
           ))}
         </div>
 
-        {/* 최근 본 게시물 */}
+        {/* 미션 안내 */}
+        <div className="w-full px-2 py-1.5">
+          <div className="bg-primary/5 border border-primary/20 rounded-lg p-2 text-center">
+            <p className="text-[11px] text-primary font-medium">
+              🎯 이 피드에 <span className="font-bold">좋아요</span>한 사람이 좋아할 게시물을 추천하세요!
+            </p>
+          </div>
+        </div>
+
+        {/* 최근 본 게시물 - 더 강조 */}
         <div className="w-full mb-2 border-b border-border pb-2">
           
           <div className="flex items-center justify-between px-2 py-1">
             <div className="flex items-center gap-1.5">
-              <div className={`w-6 h-6 rounded-full ${currentUser.categoryInfo.profileColor} flex items-center justify-center text-xs border border-border`}>
+              <div className={`w-7 h-7 rounded-full ${currentUser.categoryInfo.profileColor} flex items-center justify-center text-sm border-2 border-instagram-pink`}>
                 {currentUser.history.icon}
               </div>
               <div>
                 <div className="text-xs font-bold text-foreground leading-none">{currentUser.categoryInfo.username}</div>
-                <div className="text-[9px] text-muted-foreground">좋아요 누름 ❤️</div>
+                <div className="text-[9px] text-muted-foreground">방금 전</div>
               </div>
             </div>
             <MoreHorizontal className="w-4 h-4 text-muted-foreground"/>
           </div>
 
-          {/* 피드 이미지 */}
-          <div className="w-[50%] aspect-square mx-auto bg-muted relative flex items-center justify-center overflow-hidden rounded-lg border border-border shadow-inner my-1">
-            <div className="text-4xl select-none">
+          {/* 피드 이미지 - 더 크게 */}
+          <div className="w-[60%] aspect-square mx-auto bg-gradient-to-br from-muted to-secondary relative flex items-center justify-center overflow-hidden rounded-xl border-2 border-border shadow-lg my-2">
+            <div className="text-5xl select-none">
               {currentUser.history.icon}
             </div>
-            <Heart className="absolute w-10 h-10 text-white fill-white opacity-80 animate-heart-pop" />
+            <Heart className="absolute w-12 h-12 text-white fill-white opacity-90 animate-heart-pop" />
           </div>
 
           {/* 액션 */}
           <div className="px-2 py-1 flex justify-between items-center">
             <div className="flex gap-3">
-              <Heart className="w-4 h-4 text-destructive fill-destructive" />
-              <MessageCircle className="w-4 h-4 text-foreground" />
-              <Send className="w-4 h-4 text-foreground" />
+              <Heart className="w-5 h-5 text-destructive fill-destructive" />
+              <MessageCircle className="w-5 h-5 text-foreground" />
+              <Send className="w-5 h-5 text-foreground" />
             </div>
-            <Bookmark className="w-4 h-4 text-foreground" />
+            <Bookmark className="w-5 h-5 text-foreground" />
           </div>
 
+          {/* 캡션 - 태그 강조 */}
           <div className="px-2">
-            <div className="text-[10px] text-foreground">
+            <div className="text-xs font-bold text-foreground mb-0.5">좋아요 {currentUser.likes.toLocaleString()}개</div>
+            <div className="text-xs text-foreground">
               <span className="font-bold">{currentUser.categoryInfo.username}</span>
-              <span className="ml-1">{currentUser.history.name}</span>
-              <span className="text-primary ml-1">{currentUser.history.tags}</span>
+              <span className="ml-1.5">{currentUser.history.name}</span>
             </div>
+            <div className="text-xs text-primary font-medium mt-1">{currentUser.history.tags}</div>
           </div>
 
-          {/* 힌트 */}
-          <div className="mx-2 mt-2 bg-hint-bg p-2 rounded text-[10px] text-primary flex items-center gap-1.5 border border-hint-border">
-            <ThumbsUp className="w-3 h-3 shrink-0" />
-            <span><strong>힌트:</strong> #{currentUser.preference.split('/')[0]} 추천!</span>
-          </div>
-          {hasTrap && currentUser.dislike && (
-            <div className="mx-2 mt-1 bg-warning-bg p-2 rounded text-[10px] text-destructive flex items-center gap-1.5 border border-warning-border">
-              <ThumbsDown className="w-3 h-3 shrink-0" />
-              <span><strong>주의:</strong> #{currentUser.dislike} 스킵!</span>
+          {/* 힌트 버튼 (토글) - 시간 패널티 */}
+          {hasTrap && (
+            <div className="mx-2 mt-2">
+              <button
+                onClick={() => setShowHint(!showHint)}
+                className={`w-full flex items-center justify-center gap-1.5 p-1.5 rounded-lg text-[10px] font-medium transition-colors ${
+                  showHint 
+                    ? 'bg-destructive/10 text-destructive border border-destructive/30' 
+                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                }`}
+              >
+                {showHint ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {showHint ? '힌트 숨기기' : '힌트 보기 (비추천 카테고리)'}
+              </button>
+              {showHint && currentUser.dislike && (
+                <div className="mt-1.5 bg-destructive/10 border border-destructive/30 rounded-lg p-2 text-[10px] text-destructive text-center">
+                  ⚠️ <strong>{currentUser.dislike}</strong> 카테고리는 스킵 확률 높음!
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -761,7 +793,7 @@ const AlgorithmFeedGame: React.FC = () => {
         {/* 선택지 */}
         <div className="w-full px-2">
           <div className="flex justify-between items-center px-0.5 mb-1.5">
-            <h3 className="text-foreground font-bold text-xs">추천 선택</h3>
+            <h3 className="text-foreground font-bold text-xs">📌 추천할 게시물 선택</h3>
             <span className="text-muted-foreground text-[10px]">R{round}/10</span>
           </div>
           
@@ -772,31 +804,32 @@ const AlgorithmFeedGame: React.FC = () => {
                 onClick={() => handleCardClick(option)}
                 disabled={feedback !== null}
                 className={`
-                  w-full flex items-center p-2 rounded-lg border transition-all duration-200 text-left bg-card
+                  w-full flex items-center p-2.5 rounded-xl border-2 transition-all duration-200 text-left bg-card
                   ${feedback 
                     ? (option.isCorrect 
                         ? 'border-success bg-success/10' 
                         : (option.isTrap ? 'border-destructive bg-destructive/10' : 'border-border opacity-40'))
-                    : 'border-border hover:border-primary/50 hover:bg-muted active:scale-[0.98]'
+                    : 'border-border hover:border-primary hover:bg-primary/5 active:scale-[0.98]'
                   }
                 `}
               >
-                <div className="w-9 h-9 rounded bg-muted flex items-center justify-center text-lg mr-2 shrink-0 border border-border">
+                <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-xl mr-2.5 shrink-0 border border-border">
                   {option.icon}
                 </div>
                 
                 <div className="flex-1 min-w-0">
-                  <div className="text-[10px] font-bold text-foreground truncate">{option.username}</div>
-                  <div className="text-xs text-foreground/80 truncate">{option.name}</div>
+                  <div className="text-[10px] font-bold text-muted-foreground truncate">{option.username}</div>
+                  <div className="text-xs font-medium text-foreground truncate">{option.name}</div>
+                  <div className="text-[10px] text-primary truncate">{option.tags}</div>
                 </div>
                 
-                <div className={`px-2 py-1 rounded text-[10px] font-bold ml-1.5 transition-colors
+                <div className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold ml-2 transition-colors
                   ${feedback && option.isCorrect 
                     ? 'bg-success text-success-foreground' 
                     : (feedback && option.isTrap ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')
                   }
                 `}>
-                  {feedback && option.isCorrect ? <Check className="w-3 h-3"/> : (feedback && option.isTrap ? <XCircle className="w-3 h-3"/> : '선택')}
+                  {feedback && option.isCorrect ? <Check className="w-3.5 h-3.5"/> : (feedback && option.isTrap ? <XCircle className="w-3.5 h-3.5"/> : '선택')}
                 </div>
               </button>
             ))}
