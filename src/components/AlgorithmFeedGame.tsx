@@ -13,10 +13,11 @@ import {
   Trophy,
   Zap,
   Flame,
-  Star
+  Star,
+  User
 } from 'lucide-react';
 
-// 게임 데이터 타입
+// 타입 정의
 interface Post {
   name: string;
   icon: string;
@@ -54,8 +55,9 @@ interface Feedback {
 }
 
 interface LeaderboardEntry {
+  playerName: string;
   score: number;
-  difficulty: Difficulty;
+  maxCombo: number;
   date: string;
 }
 
@@ -106,7 +108,6 @@ const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   }
 };
 
-// 콤보 보너스 설정
 const getComboBonus = (combo: number): number => {
   if (combo >= 10) return 20;
   if (combo >= 7) return 15;
@@ -179,29 +180,31 @@ const feedData: Record<string, Category> = {
   }
 };
 
-const LEADERBOARD_KEY = 'algorithm-feed-game-leaderboard';
+// 난이도별 리더보드 키
+const getLeaderboardKey = (diff: Difficulty) => `feed-game-leaderboard-${diff}`;
 
-const getLeaderboard = (): LeaderboardEntry[] => {
+const getLeaderboard = (diff: Difficulty): LeaderboardEntry[] => {
   try {
-    const saved = localStorage.getItem(LEADERBOARD_KEY);
+    const saved = localStorage.getItem(getLeaderboardKey(diff));
     return saved ? JSON.parse(saved) : [];
   } catch {
     return [];
   }
 };
 
-const saveToLeaderboard = (entry: LeaderboardEntry): LeaderboardEntry[] => {
-  const leaderboard = getLeaderboard();
+const saveToLeaderboard = (diff: Difficulty, entry: LeaderboardEntry): LeaderboardEntry[] => {
+  const leaderboard = getLeaderboard(diff);
   leaderboard.push(entry);
   leaderboard.sort((a, b) => b.score - a.score);
   const top10 = leaderboard.slice(0, 10);
-  localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(top10));
+  localStorage.setItem(getLeaderboardKey(diff), JSON.stringify(top10));
   return top10;
 };
 
 const AlgorithmFeedGame: React.FC = () => {
   const [gameState, setGameState] = useState<GameState>('start');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
+  const [playerName, setPlayerName] = useState('');
   const [score, setScore] = useState(0);
   const [round, setRound] = useState(1);
   const [combo, setCombo] = useState(0);
@@ -211,15 +214,28 @@ const AlgorithmFeedGame: React.FC = () => {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [timeLeft, setTimeLeft] = useState(7);
   const [isTimerActive, setIsTimerActive] = useState(false);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [leaderboards, setLeaderboards] = useState<Record<Difficulty, LeaderboardEntry[]>>({
+    easy: [],
+    normal: [],
+    hard: []
+  });
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [leaderboardTab, setLeaderboardTab] = useState<Difficulty>('normal');
   const [showComboEffect, setShowComboEffect] = useState(false);
   
   const lastPostNameRef = useRef('');
   const isSettingUpRef = useRef(false);
 
+  // 리더보드 로드
   useEffect(() => {
-    setLeaderboard(getLeaderboard());
+    setLeaderboards({
+      easy: getLeaderboard('easy'),
+      normal: getLeaderboard('normal'),
+      hard: getLeaderboard('hard')
+    });
+    // 저장된 이름 불러오기
+    const savedName = localStorage.getItem('feed-game-player-name');
+    if (savedName) setPlayerName(savedName);
   }, []);
 
   const config = DIFFICULTY_CONFIG[difficulty];
@@ -348,17 +364,20 @@ const AlgorithmFeedGame: React.FC = () => {
 
   const finishGame = (finalScore: number) => {
     const entry: LeaderboardEntry = {
+      playerName: playerName.trim() || '익명',
       score: finalScore,
-      difficulty,
+      maxCombo,
       date: new Date().toLocaleDateString('ko-KR')
     };
-    const updated = saveToLeaderboard(entry);
-    setLeaderboard(updated);
+    const updated = saveToLeaderboard(difficulty, entry);
+    setLeaderboards(prev => ({ ...prev, [difficulty]: updated }));
     setGameState('result');
     setIsTimerActive(false);
   };
 
   const startGame = () => {
+    if (!playerName.trim()) return;
+    localStorage.setItem('feed-game-player-name', playerName.trim());
     setScore(0);
     setRound(1);
     setCombo(0);
@@ -375,11 +394,15 @@ const AlgorithmFeedGame: React.FC = () => {
     const isSuccess = option.isCorrect;
     let pointsEarned = 10;
     let newCombo = combo;
+    let newMaxCombo = maxCombo;
     
     if (isSuccess) {
       newCombo = combo + 1;
       setCombo(newCombo);
-      if (newCombo > maxCombo) setMaxCombo(newCombo);
+      if (newCombo > maxCombo) {
+        newMaxCombo = newCombo;
+        setMaxCombo(newCombo);
+      }
       
       const comboBonus = getComboBonus(newCombo);
       pointsEarned += comboBonus;
@@ -392,7 +415,7 @@ const AlgorithmFeedGame: React.FC = () => {
       setScore(s => s + pointsEarned);
       setFeedback({
         type: 'success',
-        message: comboBonus > 0 ? `+${pointsEarned}점 (콤보 보너스 +${comboBonus})` : `+${pointsEarned}점`
+        message: comboBonus > 0 ? `+${pointsEarned}점 (콤보 +${comboBonus})` : `+${pointsEarned}점`
       });
     } else {
       setCombo(0);
@@ -415,6 +438,7 @@ const AlgorithmFeedGame: React.FC = () => {
   };
 
   const hasTrap = round >= config.trapFromRound;
+  const currentLeaderboard = leaderboards[leaderboardTab];
 
   // 시작 화면
   if (gameState === 'start') {
@@ -430,9 +454,29 @@ const AlgorithmFeedGame: React.FC = () => {
           <p className="text-muted-foreground mb-4 text-xs">
             관심사를 분석하고 피드를 추천하세요!
           </p>
+
+          {/* 이름 입력 */}
+          <div className="mb-4">
+            <label className="text-xs font-medium text-foreground block mb-1.5 text-left">
+              닉네임
+            </label>
+            <div className="relative">
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value.slice(0, 10))}
+                placeholder="닉네임을 입력하세요"
+                maxLength={10}
+                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-border bg-secondary/50 text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+              />
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1 text-right">{playerName.length}/10</p>
+          </div>
           
           {/* 난이도 선택 */}
           <div className="mb-4">
+            <label className="text-xs font-medium text-foreground block mb-1.5 text-left">난이도</label>
             <div className="grid grid-cols-3 gap-1.5">
               {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((diff) => {
                 const cfg = DIFFICULTY_CONFIG[diff];
@@ -440,7 +484,10 @@ const AlgorithmFeedGame: React.FC = () => {
                 return (
                   <button
                     key={diff}
-                    onClick={() => setDifficulty(diff)}
+                    onClick={() => {
+                      setDifficulty(diff);
+                      setLeaderboardTab(diff);
+                    }}
                     className={`p-2 rounded-lg border transition-all ${
                       isSelected 
                         ? `${cfg.bgColor} border-current ${cfg.color}` 
@@ -473,34 +520,61 @@ const AlgorithmFeedGame: React.FC = () => {
           </button>
 
           {showLeaderboard && (
-            <div className="bg-secondary/30 rounded-lg p-2 mb-3 max-h-32 overflow-y-auto">
-              {leaderboard.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-2">기록 없음</p>
-              ) : (
-                <div className="space-y-1">
-                  {leaderboard.slice(0, 5).map((entry, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-1.5 bg-card rounded text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`font-bold ${idx === 0 ? 'text-instagram-orange' : 'text-muted-foreground'}`}>
-                          #{idx + 1}
-                        </span>
-                        <span className={`text-[10px] px-1 py-0.5 rounded ${DIFFICULTY_CONFIG[entry.difficulty].bgColor} ${DIFFICULTY_CONFIG[entry.difficulty].color}`}>
-                          {DIFFICULTY_CONFIG[entry.difficulty].label}
-                        </span>
+            <div className="bg-secondary/30 rounded-lg p-2 mb-3">
+              {/* 탭 */}
+              <div className="flex gap-1 mb-2">
+                {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((diff) => {
+                  const cfg = DIFFICULTY_CONFIG[diff];
+                  const isActive = leaderboardTab === diff;
+                  return (
+                    <button
+                      key={diff}
+                      onClick={() => setLeaderboardTab(diff)}
+                      className={`flex-1 py-1 rounded text-[10px] font-bold transition-colors ${
+                        isActive ? `${cfg.bgColor} ${cfg.color}` : 'bg-card text-muted-foreground hover:bg-card/80'
+                      }`}
+                    >
+                      {cfg.label}
+                    </button>
+                  );
+                })}
+              </div>
+              
+              <div className="max-h-32 overflow-y-auto">
+                {currentLeaderboard.length === 0 ? (
+                  <p className="text-xs text-muted-foreground text-center py-3">기록 없음</p>
+                ) : (
+                  <div className="space-y-1">
+                    {currentLeaderboard.slice(0, 5).map((entry, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-1.5 bg-card rounded text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`font-bold w-4 ${idx === 0 ? 'text-instagram-orange' : idx === 1 ? 'text-muted-foreground' : idx === 2 ? 'text-instagram-pink' : 'text-muted-foreground/60'}`}>
+                            {idx + 1}
+                          </span>
+                          <span className="font-medium text-foreground truncate max-w-[80px]">{entry.playerName}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-muted-foreground">{entry.maxCombo}콤보</span>
+                          <span className="font-bold text-foreground">{entry.score}점</span>
+                        </div>
                       </div>
-                      <span className="font-bold text-foreground">{entry.score}점</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           <button 
             onClick={startGame}
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 rounded-xl text-sm shadow-lg transition-all active:scale-95"
+            disabled={!playerName.trim()}
+            className={`w-full font-bold py-3 rounded-xl text-sm shadow-lg transition-all active:scale-95 ${
+              playerName.trim() 
+                ? 'bg-primary hover:bg-primary/90 text-primary-foreground' 
+                : 'bg-muted text-muted-foreground cursor-not-allowed'
+            }`}
           >
-            게임 시작
+            {playerName.trim() ? '게임 시작' : '닉네임을 입력하세요'}
           </button>
         </div>
       </div>
@@ -509,38 +583,46 @@ const AlgorithmFeedGame: React.FC = () => {
 
   // 결과 화면
   if (gameState === 'result') {
-    const isHighScore = leaderboard.length > 0 && leaderboard[0].score === score;
+    const currentDiffLeaderboard = leaderboards[difficulty];
+    const myRank = currentDiffLeaderboard.findIndex(e => e.playerName === playerName.trim() && e.score === score) + 1;
+    const isTop3 = myRank > 0 && myRank <= 3;
     
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background p-3">
         <div className="bg-card rounded-2xl game-card-shadow p-5 max-w-sm w-full text-center border border-border">
           <div className="text-4xl mb-2">
-            {score >= 100 ? '🏆' : score >= 70 ? '🌟' : score >= 40 ? '👍' : '📉'}
+            {isTop3 ? '🏆' : score >= 100 ? '🌟' : score >= 70 ? '👍' : '📉'}
           </div>
-          {isHighScore && (
+          {isTop3 && (
             <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-instagram-orange/20 text-instagram-orange rounded-full text-[10px] font-bold mb-2">
-              <Trophy className="w-3 h-3" /> NEW RECORD!
+              <Trophy className="w-3 h-3" /> TOP {myRank}!
             </div>
           )}
-          <h2 className="text-lg font-bold text-foreground">게임 종료!</h2>
+          <h2 className="text-lg font-bold text-foreground">{playerName}</h2>
           <div className="text-3xl font-black text-foreground">{score}점</div>
           <div className="text-[10px] text-muted-foreground mb-3">
-            {DIFFICULTY_CONFIG[difficulty].label} · 최대 콤보 {maxCombo}
+            {DIFFICULTY_CONFIG[difficulty].label} · 최대 {maxCombo}콤보
           </div>
           
-          {/* Top 3 */}
+          {/* 리더보드 */}
           <div className="bg-secondary/30 rounded-lg p-2 mb-4">
             <div className="flex items-center justify-center gap-1 mb-1.5">
               <Trophy className="w-3 h-3 text-instagram-orange" />
-              <span className="text-xs font-bold text-foreground">Top 3</span>
+              <span className="text-xs font-bold text-foreground">{DIFFICULTY_CONFIG[difficulty].label} Top 5</span>
             </div>
             <div className="space-y-1">
-              {leaderboard.slice(0, 3).map((entry, idx) => (
-                <div key={idx} className={`flex items-center justify-between p-1.5 rounded text-xs ${entry.score === score ? 'bg-primary/10 border border-primary/30' : 'bg-card'}`}>
-                  <span className="font-bold text-muted-foreground">#{idx + 1}</span>
-                  <span className="font-bold text-foreground">{entry.score}점</span>
-                </div>
-              ))}
+              {currentDiffLeaderboard.slice(0, 5).map((entry, idx) => {
+                const isMe = entry.playerName === playerName.trim() && entry.score === score && idx === myRank - 1;
+                return (
+                  <div key={idx} className={`flex items-center justify-between p-1.5 rounded text-xs ${isMe ? 'bg-primary/10 border border-primary/30' : 'bg-card'}`}>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`font-bold w-4 ${idx === 0 ? 'text-instagram-orange' : 'text-muted-foreground'}`}>{idx + 1}</span>
+                      <span className={`font-medium truncate max-w-[80px] ${isMe ? 'text-primary' : 'text-foreground'}`}>{entry.playerName}</span>
+                    </div>
+                    <span className="font-bold text-foreground">{entry.score}점</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -584,7 +666,6 @@ const AlgorithmFeedGame: React.FC = () => {
           </span>
         </div>
         <div className="flex gap-1.5 items-center">
-          {/* 콤보 표시 */}
           {combo >= 2 && (
             <div className={`px-1.5 py-0.5 rounded text-[10px] font-bold bg-instagram-orange/20 text-instagram-orange ${showComboEffect ? 'animate-pulse scale-110' : ''} transition-transform`}>
               {combo}x
